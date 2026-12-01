@@ -1,0 +1,106 @@
+#!/bin/bash
+
+print_cpu() {
+    echo "CPU: $(grep -m 1 "model name" /proc/cpuinfo | cut -d: -f2 | xargs)"
+}
+
+print_ram() {
+    free -m | awk 'NR==2{printf "RAM: %s / %s MiB (%d%% used)\n", $3, $2, int($3/$2*100)}'
+}
+
+print_load() {
+    echo "Load: $(uptime | awk -F'load average:' '{print $2}' | xargs)"
+}
+
+print_uptime() {
+    echo "Uptime: $(uptime -p | sed 's/up //')"
+}
+
+print_kernel() {
+    echo "Kernel: $(uname -r)"
+}
+
+print_gpu() {
+    echo "GPU: $(lspci | grep -iE 'vga|3d|display' | head -n 1 | cut -d: -f3- | xargs)"
+}
+
+print_user() {
+    echo "User: $USER"
+}
+
+print_shell() {
+    echo "Shell: $(basename "$SHELL")"
+}
+
+print_processes() {
+    echo "Processes: $(ps -e --no-headers | wc -l)"
+}
+
+print_threads() {
+    echo "Threads: $(ps -eLf --no-headers | wc -l)"
+}
+
+print_ip() {
+    echo -n "IP: "
+    ip -4 addr show | grep -oP '(?<=inet\s)\d+(\.\d+){3}/\d+' | tr '\n' ' '
+    echo ""
+}
+
+print_dns() {
+    echo -n "DNS: "
+    awk '/nameserver/ {print $2}' /etc/resolv.conf | tr '\n' ' '
+    echo ""
+}
+
+print_internet() {
+    if timeout 1 ping -c 1 8.8.8.8 &>/dev/null; then
+        echo "Internet: OK"
+    else
+        echo "Internet: DOWN"
+    fi
+}
+
+run_info() {
+    local arg=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+    case "$arg" in
+        cpu) print_cpu ;;
+        ram) print_ram ;;
+        load) print_load ;;
+        uptime) print_uptime ;;
+        kernel) print_kernel ;;
+        gpu) print_gpu ;;
+        user) print_user ;;
+        shell) print_shell ;;
+        processes) print_processes ;;
+        threads) print_threads ;;
+        ip) print_ip ;;
+        dns) print_dns ;;
+        internet) print_internet ;;
+        *) return 1 ;;
+    esac
+}
+
+if [ $# -eq 0 ]; then
+    print_cpu
+    print_ram
+    print_load
+    print_uptime
+    print_kernel
+    print_gpu
+    print_user
+    print_shell
+    print_processes
+    print_threads
+    print_ip
+    print_dns
+    print_internet
+    exit 0
+else
+    for arg in "$@"; do
+        if ! run_info "$arg"; then
+            echo "Błędny argument: $arg" >&2
+            exit 1
+        fi
+    done
+    exit 0
+fi
