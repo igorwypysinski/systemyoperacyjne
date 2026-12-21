@@ -1,0 +1,120 @@
+#!/bin/bash
+set -u
+
+if [ "$#" -eq 0 ]; then
+    echo "Użycie: $0 <katalog1> [katalog2 ...]" >&2
+    exit 1
+fi
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+for dir in "$@"; do
+    if [ ! -d "$dir" ]; then
+        echo "Pomijam (nie jest katalogiem): $dir" >&2
+        continue
+    fi
+
+    work_dir="$tmp_dir/run"
+    out_dir="$tmp_dir/out"
+    mkdir -p "$work_dir" "$out_dir"
+
+    echo "$dir"
+    echo -e "name\tcompress\tdecompress\tratio"
+
+    tar_file="$work_dir/archive.tar"
+    tar cf "$tar_file" "$dir" 2>/dev/null
+    orig_size=$(stat -c%s "$tar_file")
+
+    if [ "$orig_size" -eq 0 ]; then
+        echo "Puste archiwum dla $dir" >&2
+        rm -rf "$work_dir" "$out_dir"
+        continue
+    fi
+
+    # gzip
+    start=$(date +%s.%N)
+    gzip -k -f "$tar_file"
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.gz")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    gzip -d -f -c "$tar_file.gz" > "$out_dir/archive.tar"
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "gzip\t$t_comp\t$t_decomp\t${ratio}%"
+    rm -f "$tar_file.gz" "$out_dir/archive.tar"
+
+    # bzip2
+    start=$(date +%s.%N)
+    bzip2 -k -f "$tar_file"
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.bz2")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    bzip2 -d -f -c "$tar_file.bz2" > "$out_dir/archive.tar"
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "bzip2\t$t_comp\t$t_decomp\t${ratio}%"
+    rm -f "$tar_file.bz2" "$out_dir/archive.tar"
+
+    # xz
+    start=$(date +%s.%N)
+    xz -k -f "$tar_file"
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.xz")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    xz -d -f -c "$tar_file.xz" > "$out_dir/archive.tar"
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "xz\t$t_comp\t$t_decomp\t${ratio}%"
+    rm -f "$tar_file.xz" "$out_dir/archive.tar"
+
+    # zstd
+    start=$(date +%s.%N)
+    zstd -k -f -q "$tar_file"
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.zst")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    zstd -d -f -q "$tar_file.zst" -o "$out_dir/archive.tar"
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "zstd\t$t_comp\t$t_decomp\t${ratio}%"
+    rm -f "$tar_file.zst" "$out_dir/archive.tar"
+
+    # lz4
+    start=$(date +%s.%N)
+    lz4 -k -f -q "$tar_file"
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.lz4")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    lz4 -d -f -q "$tar_file.lz4" "$out_dir/archive.tar"
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "lz4\t$t_comp\t$t_decomp\t${ratio}%"
+    rm -f "$tar_file.lz4" "$out_dir/archive.tar"
+
+    # 7z
+    start=$(date +%s.%N)
+    7z a "$tar_file.7z" "$tar_file" >/dev/null
+    stop=$(date +%s.%N)
+    t_comp=$(echo "$stop - $start" | bc -l)
+    comp_size=$(stat -c%s "$tar_file.7z")
+    ratio=$(echo "scale=1; $comp_size * 100 / $orig_size" | bc)
+    start=$(date +%s.%N)
+    7z x -y -o"$out_dir" "$tar_file.7z" >/dev/null
+    stop=$(date +%s.%N)
+    t_decomp=$(echo "$stop - $start" | bc -l)
+    echo -e "7z\t$t_comp\t$t_decomp\t${ratio}%"
+
+    rm -rf "$work_dir" "$out_dir"
+    echo ""
+done
