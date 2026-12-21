@@ -1,0 +1,81 @@
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <thread>
+#include <mutex>
+#include <cmath>
+
+#define LETTER_COUNT 26
+
+struct context {
+    std::string content;
+    unsigned long count[LETTER_COUNT] = {0};
+    double sumOfSquares = 0;
+    std::mutex mutex;
+};
+
+void worker(context& ctx, size_t start, size_t end, bool sync) {
+    unsigned long local_count[LETTER_COUNT] = {0};
+    double local_sum = 0;
+
+    for (size_t i = start; i < end; ++i) {
+        unsigned char c = ctx.content[i];
+        local_sum += std::sqrt(c);
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c >= 'a' && c <= 'z') local_count[c - 'a']++;
+    }
+
+    if (sync) {
+        std::lock_guard<std::mutex> lock(ctx.mutex);
+        for (int i = 0; i < LETTER_COUNT; ++i) ctx.count[i] += local_count[i];
+        ctx.sumOfSquares += local_sum;
+    } else {
+        for (int i = 0; i < LETTER_COUNT; ++i) ctx.count[i] += local_count[i];
+        ctx.sumOfSquares += local_sum;
+    }
+}
+
+int main(int argc, char* argv[]) {
+    if (argc < 2) return 1;
+
+    std::ifstream file(argv[1], std::ios::binary);
+    if (!file) return 1;
+
+    context ctx;
+    file.seekg(0, std::ios::end);
+    std::streamsize file_size = file.tellg();
+    if (file_size > 0) {
+        ctx.content.resize(file_size);
+        file.seekg(0);
+        file.read(ctx.content.data(), file_size);
+    }
+
+    unsigned int n;
+    if (argc >= 3) {
+        int parsed = std::stoi(argv[2]);
+        if (parsed < 1) {
+            std::cerr << "Blad: liczba watkow musi byc >= 1\n";
+            return 1;
+        }
+        n = parsed;
+    } else {
+        n = std::thread::hardware_concurrency();
+        if (n == 0) n = 1;
+    }
+
+    bool sync = !(argc >= 4 && std::string(argv[3]) == "0");
+
+    std::vector<std::thread> threads;
+    size_t size = ctx.content.size();
+    for (unsigned int i = 0; i < n; ++i) {
+        size_t start = i * size / n;
+        size_t end = (i + 1) * size / n;
+        threads.emplace_back(worker, std::ref(ctx), start, end, sync);
+    }
+    for (auto& t : threads) t.join();
+
+    for (int i = 0; i < LETTER_COUNT; ++i)
+        std::cout << char('a' + i) << ": " << ctx.count[i] << '\n';
+    std::cout << "sum: " << ctx.sumOfSquares << '\n';
+}
